@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- Clicking a quest in Questie's tracker opens it in this window again with Questie 12.16 and later, instead of opening the world map (for example Tribes at War). `/fql hooks` now shows whether this click is being redirected.
+
 ## 1.1.0
 
 ### New
