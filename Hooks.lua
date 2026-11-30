@@ -58,6 +58,44 @@ local function HookQuestie()
 end
 
 ------------------------------------------------------------------------
+-- Questie's quest log click button (Questie 12.16+, Forever)
+--
+-- Questie now handles the "open quest log" click on a tracker line with one secure button that it
+-- moves over the hovered line (Questie_QuestLogButton). Its PreClick opens the quest's map and then
+-- clicks the quest's title there, never calling TrackerUtils:ShowQuestLog above. So the PreClick is
+-- wrapped: on that click, for a quest in the log, this window opens instead and the button is told
+-- to do nothing (no click action, and opensQuestLog so its PostClick doesn't pass the click on).
+-- The button is only over a line out of combat, so this never runs in combat.
+------------------------------------------------------------------------
+local questieButtonHooked = false
+local questieInitHooked = false
+
+local function HookQuestieLogButton()
+    local button = _G.Questie_QuestLogButton
+    if questieButtonHooked or not button or InCombatLockdown() then return end
+    local original = button:GetScript("PreClick")
+    if not original then return end
+    questieButtonHooked = true
+    button:SetScript("PreClick", function(self, mouseButton, ...)
+        -- The line it's over is the frame it's anchored to.
+        local _, line = self:GetPoint(1)
+        local quest = type(line) == "table" and line.Quest
+        local shortcuts = ns.QuestieModule("TrackerShortcuts")
+        local ok, isLogClick = false, false
+        if shortcuts and type(shortcuts.Matches) == "function" then
+            ok, isLogClick = pcall(shortcuts.Matches, "trackerbindOpenQuestLog", mouseButton)
+        end
+        if ns.db.trackerOpensLog and ok and isLogClick and type(quest) == "table" and ns.OpenToQuest(quest.Id) then
+            self:SetAttribute("type", nil)
+            self:SetAttribute("clickbutton", nil)
+            self.opensQuestLog = true
+            return
+        end
+        return original(self, mouseButton, ...)
+    end)
+end
+
+------------------------------------------------------------------------
 -- The Quest Log micro button (on the micro menu, which Bartender4 also shows)
 --
 -- Its click runs ToggleQuestLog, the same as L. When L opens this window, the button does too;
@@ -151,10 +189,18 @@ end
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("ADDON_LOADED")
+f:RegisterEvent("PLAYER_REGEN_ENABLED") -- Questie's button can't be changed in combat; try again after
 f:SetScript("OnEvent", function()
     if not ns.db then return end
     HookBlizzardTracker()
     HookQuestie()
+    HookQuestieLogButton()
+    -- Questie makes that button later, when its tracker starts up, so also catch it then.
+    local qlb = not questieInitHooked and ns.QuestieModule("TrackerQuestLogButton")
+    if qlb and type(qlb.Initialize) == "function" then
+        questieInitHooked = true
+        hooksecurefunc(qlb, "Initialize", HookQuestieLogButton)
+    end
     HookMicroButton()
     HookPopup()
     HookQuestTimer()
@@ -167,6 +213,7 @@ function ns.HookStatus()
     return {
         { "Blizzard tracker", n > 0 },
         { "Questie tracker", questieHooked },
+        { "Questie quest log click", questieButtonHooked },
         { "Quest Log button", microHooked },
         { "Quest details pop-up", popupHooked },
         { "Quest timers", timerHooked },
